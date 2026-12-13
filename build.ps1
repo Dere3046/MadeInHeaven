@@ -1,7 +1,7 @@
 # Build the single-file MadeInHeaven.sh release artifact on Windows.
 #
 # No arguments: the tools are discovered from the environment and the pinned
-# build inputs are downloaded into build\deps\cache on first use, then reused.
+# build inputs are expanded from deps\ into build\deps on first use, then reused.
 # The kernel module and payload packing run in WSL; the UI, native libraries
 # and the final ELF are compiled with the Windows NDK toolchain.
 #
@@ -128,17 +128,9 @@ $null = New-Item -ItemType Directory -Force -Path $out, $kernel, $ui, $native, $
 $linuxSource = LinuxPath $source
 $linuxBuild = LinuxPath $build
 
-$depsEnv = @()
-foreach ($name in 'https_proxy','http_proxy','all_proxy','no_proxy',
-                  'HTTPS_PROXY','HTTP_PROXY','ALL_PROXY','NO_PROXY',
-                  'MADEINHEAVEN_DEPS_PROXY','MADEINHEAVEN_DEPS_URL') {
-    $value = [Environment]::GetEnvironmentVariable($name)
-    if ($value) { $depsEnv += "$name=$value" }
-}
-
 Write-Host '== build inputs =='
 Invoke-Native 'Build input preparation' {
-    & wsl.exe --exec env @depsEnv python3 "$linuxSource/scripts/build.py" deps --build $linuxBuild
+    & wsl.exe --exec python3 "$linuxSource/scripts/build.py" deps --build $linuxBuild
 }
 Write-Host '== kernel module =='
 Invoke-Native 'Kernel module build' {

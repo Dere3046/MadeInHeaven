@@ -1,15 +1,9 @@
-# Pinned build inputs. No binary is kept in this repository: build.sh
-# (build.ps1 on Windows, scripts/build.py deps underneath) downloads each file
-# into build/deps/cache, verifies the size and SHA-256 below, and only then
-# expands it into build/deps/.
+# Pinned build inputs bundled in deps/. scripts/build.py verifies each file's
+# size and SHA-256 below, then expands it into build/deps/. Nothing is
+# downloaded: an offline checkout builds without network access.
 #
-# Source: $MADEINHEAVEN_DEPS_URL, one URL per file name. Publish a set by
-# uploading these exact files as assets of a release, e.g.
-#   gh release create deps-v1 clang-12.xz lld.xz libc++.so.1.xz \
-#       libxml2.so.2.9.10.xz clang-resource.tar.xz kernel-headers.tar.xz \
-#       kernel-kallsyms.txt.xz kernel-export-crcs.bin --title "Build inputs"
-#
-# kernel-headers.tar.xz, kernel-kallsyms.txt.xz and kernel-export-crcs.bin are
+# deps/SOURCES.md records where every file came from. In short:
+# kernel-headers.tar.xz, kernel-kallsyms.txt.xz and kernel-export-crcs.bin were
 # captured from the pearl kernel 5.10.236-android12-9-00003-gfb24cf99ad97
 # -ab14313284; the rest is the Android clang r416183b host toolchain
 # (12.0.5, the only clang the kernel's CFI/LTO build accepts) with the runtime

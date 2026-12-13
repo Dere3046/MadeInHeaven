@@ -10,9 +10,6 @@ import shutil
 import struct
 import subprocess
 import tarfile
-import time
-import urllib.error
-import urllib.request
 
 
 def sections(path):
@@ -33,9 +30,6 @@ def run(command, **kwargs):
     subprocess.run([str(value) for value in command], check=True, **kwargs)
 
 
-DEFAULT_DEPS_URL = "https://github.com/bszapp/MadeInHeaven/releases/download/deps-v1"
-
-
 def checked(path, size, digest):
     if not path.is_file() or path.stat().st_size != size:
         return False
@@ -44,25 +38,6 @@ def checked(path, size, digest):
         for chunk in iter(lambda: handle.read(1 << 20), b""):
             sha.update(chunk)
     return sha.hexdigest() == digest
-
-
-def download(url, path):
-    part = path.with_name(path.name + ".part")
-    error = None
-    for attempt in range(5):
-        try:
-            request = urllib.request.Request(url, headers={"User-Agent": "MadeInHeaven-build"})
-            with urllib.request.urlopen(request, timeout=60) as response, \
-                    part.open("wb") as handle:
-                shutil.copyfileobj(response, handle, 1 << 20)
-            part.replace(path)
-            return
-        except (urllib.error.URLError, OSError) as failure:
-            error = failure
-            part.unlink(missing_ok=True)
-            if attempt < 4:
-                time.sleep(3)
-    raise RuntimeError("Could not fetch %s: %s" % (url, error))
 
 
 def unpack_xz(archive, path):
@@ -83,28 +58,21 @@ def fetch_deps(args):
     build = (args.build or source / "build").resolve()
     cache = build / "deps/cache"
     cache.mkdir(parents=True, exist_ok=True)
-    proxy = os.environ.get("MADEINHEAVEN_DEPS_PROXY")
-    if proxy:
-        for name in ("http_proxy", "https_proxy", "all_proxy"):
-            os.environ.setdefault(name, proxy)
-            os.environ.setdefault(name.upper(), proxy)
-    base = (args.url or os.environ.get("MADEINHEAVEN_DEPS_URL")
-            or DEFAULT_DEPS_URL).rstrip("/")
     entries = []
     for line in (source / "deps.txt").read_text().splitlines():
         fields = line.split()
         if len(fields) == 3 and not fields[0].startswith("#"):
             entries.append((fields[0], int(fields[1]), fields[2]))
     for name, size, digest in entries:
+        bundled = source / "deps" / name
+        if not checked(bundled, size, digest):
+            raise RuntimeError("Bundled build input is missing or corrupted: %s" % bundled)
         path = cache / name
         if checked(path, size, digest):
             continue
         path.unlink(missing_ok=True)
-        print("Fetching " + name, flush=True)
-        download(base + "/" + name, path)
-        if not checked(path, size, digest):
-            path.unlink(missing_ok=True)
-            raise RuntimeError("Checksum mismatch for %s from %s" % (name, base))
+        print("Installing " + name, flush=True)
+        shutil.copyfile(bundled, path)
     headers = build / "deps/headers"
     if not headers.exists():
         headers.mkdir(parents=True)
@@ -339,9 +307,8 @@ const struct version versions[] __attribute__((section("__versions"), used)) = {
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
-    deps = commands.add_parser("deps", help="fetch and expand the pinned build inputs")
+    deps = commands.add_parser("deps", help="verify and expand the bundled build inputs")
     deps.add_argument("--build", type=pathlib.Path)
-    deps.add_argument("--url", help="base URL holding the pinned input files")
     kernel = commands.add_parser("kernel", help="build the kernel module")
     kernel.add_argument("--build", type=pathlib.Path)
     kernel.add_argument("--clang")

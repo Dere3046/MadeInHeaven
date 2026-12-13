@@ -189,4 +189,4 @@ static void __exit madeinheaven_exit(void)
 module_init(madeinheaven_init);
 module_exit(madeinheaven_exit);
 MODULE_LICENSE("GPL");
-MODULE_DESCRIPTION("Device-specific reversible virtual clock mapping");
+MODULE_DESCRIPTION("时间要开始加速喽！");

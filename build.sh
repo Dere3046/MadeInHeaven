@@ -2,15 +2,12 @@
 # Build the single-file MadeInHeaven.sh release artifact.
 #
 # No arguments: the tools are discovered from the environment and the pinned
-# build inputs are downloaded into build/deps/cache on first use, then reused.
+# build inputs are expanded from deps/ into build/deps on first use, then reused.
 #
 # Recognized environment:
 #   ANDROID_NDK_HOME / ANDROID_NDK_ROOT   NDK override (r27c expected)
 #   ANDROID_SDK_ROOT / ANDROID_HOME       SDK override (android-35, build-tools 35)
 #   JAVA_HOME                             JDK override (17 expected)
-#   MADEINHEAVEN_DEPS_URL                 base URL of the pinned build inputs
-#   MADEINHEAVEN_DEPS_PROXY               proxy for the downloads
-#   https_proxy / http_proxy / no_proxy   standard proxy variables
 #
 # Produces dist/MadeInHeaven.sh (Android ARM64 ELF64 PIE).
 set -euo pipefail

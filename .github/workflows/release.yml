@@ -31,14 +31,20 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
+      # The repository uses the SHA-256 object format, so the checkout action
+      # cannot initialize the workspace (it always creates a SHA-1 repository
+      # and then fails to fetch the SHA-256 commit). Initialize by hand instead.
       - name: Check out
-        uses: actions/checkout@v4
-
-      - name: Cache build inputs
-        uses: actions/cache@v4
-        with:
-          path: build/deps/cache
-          key: deps-${{ hashFiles('deps.txt') }}
+        env:
+          BRANCH: ${{ github.ref_name }}
+          HEAD_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          git init --object-format=sha256 .
+          git remote add origin "https://github.com/${GITHUB_REPOSITORY}"
+          git fetch --no-tags --prune --depth=1 origin "refs/heads/${BRANCH}"
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$HEAD_SHA"
 
       - name: Set up Java
         uses: actions/setup-java@v4
@@ -57,9 +63,6 @@ jobs:
             "ndk;27.2.12479018"
 
       - name: Build
-        env:
-          MADEINHEAVEN_DEPS_URL: ${{ vars.MADEINHEAVEN_DEPS_URL }}
-          MADEINHEAVEN_DEPS_PROXY: ${{ vars.MADEINHEAVEN_DEPS_PROXY }}
         run: |
           export ANDROID_NDK_HOME="$ANDROID_SDK_ROOT/ndk/27.2.12479018"
           chmod +x build.sh
