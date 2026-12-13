@@ -1,0 +1,103 @@
+name: Build and release
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag, for example v1.0.0'
+        required: true
+        type: string
+      title:
+        description: 'Release title'
+        required: false
+        default: 'MadeInHeaven'
+        type: string
+      prerelease:
+        description: 'Mark the release as a pre-release'
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ inputs.tag }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Build MadeInHeaven.sh
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - name: Check out
+        uses: actions/checkout@v4
+
+      - name: Cache build inputs
+        uses: actions/cache@v4
+        with:
+          path: build/deps/cache
+          key: deps-${{ hashFiles('deps.txt') }}
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install SDK packages
+        run: |
+          yes | sdkmanager --install \
+            "platforms;android-35" \
+            "build-tools;35.0.0" \
+            "ndk;27.2.12479018"
+
+      - name: Build
+        env:
+          MADEINHEAVEN_DEPS_URL: ${{ vars.MADEINHEAVEN_DEPS_URL }}
+          MADEINHEAVEN_DEPS_PROXY: ${{ vars.MADEINHEAVEN_DEPS_PROXY }}
+        run: |
+          export ANDROID_NDK_HOME="$ANDROID_SDK_ROOT/ndk/27.2.12479018"
+          chmod +x build.sh
+          ./build.sh
+          chmod 0755 dist/MadeInHeaven.sh
+
+      - name: Verify artifact
+        run: |
+          set -euo pipefail
+          test -f dist/MadeInHeaven.sh
+          test -x dist/MadeInHeaven.sh
+          head -c 4 dist/MadeInHeaven.sh | od -An -tx1 | tr -d ' \n' | grep -qx '7f454c46'
+          test "$(stat -c %s dist/MadeInHeaven.sh)" -gt 300000
+          python3 -c 'import json;d=json.load(open("dist/manifest.json"));print(d["artifact"],d["bytes"],d["sha256"]);print([p["name"] for p in d["payloads"]])'
+
+      - name: Upload workflow artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: MadeInHeaven-${{ inputs.tag }}
+          path: dist/MadeInHeaven.sh
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Create GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+          TITLE: ${{ inputs.title }}
+          PRERELEASE: ${{ inputs.prerelease }}
+        run: |
+          set -euo pipefail
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "Release $TAG already exists" >&2
+            exit 1
+          fi
+          sha=$(sha256sum dist/MadeInHeaven.sh | cut -d' ' -f1)
+          args=(--title "$TITLE" --target "$GITHUB_SHA" --notes "$sha")
+          if [ "$PRERELEASE" = "true" ]; then
+            args+=(--prerelease)
+          fi
+          gh release create "$TAG" dist/MadeInHeaven.sh "${args[@]}"
