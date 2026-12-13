@@ -54,6 +54,11 @@ jobs:
 
       - name: Set up Android SDK
         uses: android-actions/setup-android@v3
+        with:
+          # The action's default package list still starts with "tools", which
+          # Google removed from the SDK repository; sdkmanager then fails with
+          # "Failed to find package 'tools'". Only ask for platform-tools.
+          packages: 'platform-tools'
 
       - name: Install SDK packages
         run: |
