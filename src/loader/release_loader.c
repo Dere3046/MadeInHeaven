@@ -29,6 +29,7 @@ struct cm_payload {
     const char *label;
 };
 #include "release_payload.h"
+#include "module_trailer.h"
 
 static uint64_t cm_physical_ns(void)
 {
@@ -127,17 +128,22 @@ static bool cm_value(const char *text, const char *line)
 int main(int argc, char **argv)
 {
     struct utsname kernel;
-    char device[PROP_VALUE_MAX] = {0}, text[4096] = {0};
+    struct cm_module_trailer target;
+    unsigned char *module_blob = NULL;
+    char text[4096] = {0};
     int home = -1, dev = -1, lock = -1, module = -1, result = 1;
-    (void)argv;
     setvbuf(stdout, NULL, _IONBF, 0);
+    if (argc == 2 && !strcmp(argv[1], "--target")) {
+        if (cm_read_module(&target, NULL)) { perror("embedded kernel module"); return 1; }
+        printf("%s\n", target.release);
+        return 0;
+    }
     if (argc != 1) { fprintf(stderr, "Run this ELF directly as root, without arguments.\n"); return 2; }
     if (geteuid()) { fprintf(stderr, "Root is required.\n"); return 1; }
     if (uname(&kernel)) { perror("uname"); return 1; }
-    __system_property_get("ro.product.device", device);
-    if (strcmp(kernel.release, CM_KERNEL_RELEASE) || strcmp(device, "pearl")) {
-        fprintf(stderr, "Target mismatch: %s / %s; expected pearl / %s\n",
-                device, kernel.release, CM_KERNEL_RELEASE);
+    if (cm_read_module(&target, NULL)) { perror("embedded kernel module"); return 1; }
+    if (strcmp(kernel.release, target.release)) {
+        fprintf(stderr, "Kernel build mismatch: %s; expected %s\n", kernel.release, target.release);
         return 1;
     }
     if (!access("/sys/module/madeinheaven", F_OK)) {
@@ -153,6 +159,12 @@ int main(int argc, char **argv)
     if (!access("/sys/module/madeinheaven", F_OK)) {
         fprintf(stderr, "madeinheaven was loaded by another process.\n"); goto done;
     }
+    if (cm_read_module(&target, &module_blob)) { perror("embedded kernel module"); goto done; }
+    const struct cm_payload target_module = {
+        "madeinheaven-104.ko", module_blob, target.compressed, target.original,
+        target.crc, 0600, false, NULL
+    };
+    if (cm_extract(&target_module, home, dev)) { perror("target kernel module"); goto done; }
     /* Create the label before extracting the executable used by the kernel. */
     for (size_t i = 0; i < sizeof(cm_payloads)/sizeof(cm_payloads[0]); i++) {
         if (!cm_payloads[i].device_directory && cm_extract(&cm_payloads[i], home, dev)) {
@@ -190,6 +202,7 @@ int main(int argc, char **argv)
     fprintf(stderr, "Module is loaded, but attachment did not complete.\n"
             "Inspect /dev/madeinheaven-ui-helper.log and /dev/madeinheaven.\n%s\n", text);
 done:
+    free(module_blob);
     if (module >= 0) close(module);
     if (lock >= 0) close(lock);
     if (dev >= 0) close(dev);

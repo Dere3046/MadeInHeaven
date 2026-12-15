@@ -1,6 +1,4 @@
-build/
-dist/
-release/
-*.o
-*.bc
-CodexTemp/
+# Generated builder; never commit build artifacts or caches.
+/build/
+__pycache__/
+*.pyc

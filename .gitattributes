@@ -1,5 +1,0 @@
-* text=auto eol=lf
-*.sh text eol=lf
-*.yml text eol=lf
-deps/*.xz binary
-deps/*.bin binary

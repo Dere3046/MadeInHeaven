@@ -1,15 +1,10 @@
 #!/usr/bin/env python3
-"""Fetch the pinned build inputs and build the kernel module against them."""
+"""Compile the target-specific module using only inputs collected for that kernel."""
 import argparse
-import hashlib
-import lzma
-import os
 import pathlib
 import re
-import shutil
 import struct
 import subprocess
-import tarfile
 
 
 def sections(path):
@@ -30,117 +25,9 @@ def run(command, **kwargs):
     subprocess.run([str(value) for value in command], check=True, **kwargs)
 
 
-def checked(path, size, digest):
-    if not path.is_file() or path.stat().st_size != size:
-        return False
-    sha = hashlib.sha256()
-    with path.open("rb") as handle:
-        for chunk in iter(lambda: handle.read(1 << 20), b""):
-            sha.update(chunk)
-    return sha.hexdigest() == digest
-
-
-def unpack_xz(archive, path):
-    with lzma.open(archive, "rb") as source, path.open("wb") as target:
-        shutil.copyfileobj(source, target, 1 << 20)
-
-
-def unpack_tar(archive, directory):
-    with tarfile.open(archive) as handle:
-        if hasattr(tarfile, "data_filter"):
-            handle.extractall(directory, filter="fully_trusted")
-        else:
-            handle.extractall(directory)
-
-
-def fetch_deps(args):
-    source = pathlib.Path(__file__).resolve().parent.parent
-    build = (args.build or source / "build").resolve()
-    cache = build / "deps/cache"
-    cache.mkdir(parents=True, exist_ok=True)
-    entries = []
-    for line in (source / "deps.txt").read_text().splitlines():
-        fields = line.split()
-        if len(fields) == 3 and not fields[0].startswith("#"):
-            entries.append((fields[0], int(fields[1]), fields[2]))
-    for name, size, digest in entries:
-        bundled = source / "deps" / name
-        if not checked(bundled, size, digest):
-            raise RuntimeError("Bundled build input is missing or corrupted: %s" % bundled)
-        path = cache / name
-        if checked(path, size, digest):
-            continue
-        path.unlink(missing_ok=True)
-        print("Installing " + name, flush=True)
-        shutil.copyfile(bundled, path)
-    headers = build / "deps/headers"
-    if not headers.exists():
-        headers.mkdir(parents=True)
-        unpack_tar(cache / "kernel-headers.tar.xz", headers)
-    resource = build / "deps/clang-resource"
-    if not resource.exists():
-        resource.mkdir(parents=True)
-        unpack_tar(cache / "clang-resource.tar.xz", resource)
-    kallsyms = build / "deps/kallsyms.txt"
-    if not kallsyms.exists():
-        unpack_xz(cache / "kernel-kallsyms.txt.xz", kallsyms)
-    shutil.copyfile(cache / "kernel-export-crcs.bin", build / "deps/kernel-export-crcs.bin")
-    toolchain = build / "deps/toolchain"
-    toolchain.mkdir(parents=True, exist_ok=True)
-    for name in ("clang-12", "lld", "libc++.so.1", "libxml2.so.2.9.10"):
-        target = toolchain / name
-        if not target.is_file():
-            unpack_xz(cache / (name + ".xz"), target)
-        target.chmod(0o755)
-    linker = toolchain / "ld.lld"
-    if linker.is_symlink() and linker.readlink() == pathlib.Path("lld"):
-        return
-    linker.unlink(missing_ok=True)
-    linker.symlink_to("lld")
-
-
-def export_tables(path):
-    symbols = {}
-    for line in path.read_text().splitlines():
-        fields = line.split()
-        if len(fields) == 3:
-            symbols[fields[2]] = int(fields[0], 16)
-    offsets = {}
-    first = symbols["__start___kcrctab"]
-    end = symbols["__stop___kcrctab_gpl"]
-    if not first or end <= first:
-        raise RuntimeError("Unredacted kernel export addresses are required")
-    for suffix in ("", "_gpl"):
-        start = symbols["__start___ksymtab" + suffix]
-        stop = symbols["__stop___ksymtab" + suffix]
-        crc = symbols["__start___kcrctab" + suffix]
-        crc_stop = symbols["__stop___kcrctab" + suffix]
-        if (stop - start) % 12 or (stop - start) // 12 * 4 != crc_stop - crc:
-            raise RuntimeError("Unexpected PREL32 symbol/CRC table layout")
-        for name, address in symbols.items():
-            if name.startswith("__ksymtab_") and start <= address < stop:
-                if (address - start) % 12:
-                    raise RuntimeError("Unaligned symbol table entry: " + name)
-                offsets[name[len("__ksymtab_"):]] = crc - first + (address - start) // 12 * 4
-    return symbols, first, end, offsets
-
-
 def build_kernel(args):
     source = pathlib.Path(__file__).resolve().parent.parent
-    build = (args.build or source / "build").resolve()
-    deps = build / "deps"
-    toolchain = deps / "toolchain"
-    args.clang = args.clang or str(toolchain / "clang-12")
-    args.linker = args.linker or str(toolchain / "ld.lld")
-    args.headers = args.headers or deps / "headers"
-    args.symbols = args.symbols or deps / "kallsyms.txt"
-    args.crc_table = args.crc_table or deps / "kernel-export-crcs.bin"
-    args.resource_dir = args.resource_dir or deps / "clang-resource"
-    args.out = args.out or build / "kernel"
-    loader_path = str(toolchain) + (os.pathsep + os.environ["LD_LIBRARY_PATH"]
-                                    if os.environ.get("LD_LIBRARY_PATH") else "")
-    os.environ["LD_LIBRARY_PATH"] = loader_path
-    output = args.out.resolve()
+    output = args.build.resolve() / "kernel"
     output.mkdir(parents=True, exist_ok=True)
     module_output = output / "madeinheaven.ko"
     module_output.unlink(missing_ok=True)
@@ -152,7 +39,7 @@ def build_kernel(args):
                 "CONFIG_LTO_CLANG_FULL", "CONFIG_SHADOW_CALL_STACK",
                 "CONFIG_ARM64_BTI_KERNEL", "CONFIG_ARM64_PTR_AUTH")
     if any(config.get(name) != "1" for name in required):
-        raise RuntimeError("This diagnostic builder requires the pearl kernel configuration")
+        raise RuntimeError("This time backend requires the listed ARM64 CFI/LTO/PAC kernel features")
     includes = [headers / item for item in (
         "arch/arm64/include", "arch/arm64/include/generated", "include",
         "arch/arm64/include/uapi", "arch/arm64/include/generated/uapi", "include/uapi",
@@ -181,42 +68,30 @@ def build_kernel(args):
             raise RuntimeError("No per-task stack canary offset in kernel headers")
         flags += ["-mstack-protector-guard=sysreg", "-mstack-protector-guard-reg=sp_el0",
                   "-mstack-protector-guard-offset=" + canary.group(1)]
-    flags += ["-isystem", args.resource_dir or "/usr/lib/llvm-16/lib/clang/16/include"]
+    flags += ["-isystem", args.resource_dir]
     for include in includes:
         flags += ["-I", include]
     for directory in ("src/kernel", "src/ui", "src/audio"):
         flags += ["-I", source / directory]
-    if args.observe_clocks:
-        if config.get("CONFIG_KPROBES") != "1":
-            raise RuntimeError("Clock observation requires CONFIG_KPROBES")
-        flags += ["-DMADEINHEAVEN_OBSERVE_CLOCKS=1"]
-    if args.vdso_shadow:
+    mode = args.mode
+    if mode == "vdso":
         if config.get("CONFIG_KRETPROBES") != "1":
             raise RuntimeError("vDSO shadow mode requires CONFIG_KRETPROBES")
-        flags += ["-DMADEINHEAVEN_VDSO_SHADOW=1"]
-    if args.capture_crcs:
-        if config.get("CONFIG_MODULE_REL_CRCS") == "1":
-            raise RuntimeError("CRC capture requires absolute CRC entries")
-        addresses, first, end, crc_offsets = export_tables(args.symbols)
-        capture_header = output / "crc-capture.h"
-        known = {"ktime_get": 0xb43f9365, "printk": 0xc5850110,
-                 "misc_register": 0x6331d19e, "misc_deregister": 0xdcef2da4}
-        checks = ["    if (*(const volatile unsigned int *)0x%xUL != 0x%xU) return -ELIBBAD;" %
-                  (first + crc_offsets[name], value) for name, value in known.items()]
-        capture_header.write_text('''#define MADEINHEAVEN_CAPTURE_CRCS 1
-#define CM_CRC_START 0x%xUL
-#define CM_CRC_SIZE %dUL
-#define CM_KTIME_ADDR 0x%xUL
-#define CM_KTIME_CFI_ADDR 0x%xUL
-#define CM_VALIDATE_CRC_VALUES() do { \\
-''' % (first, end - first, addresses["ktime_get"], addresses["ktime_get.cfi_jt"]) +
-                                  " \\\n".join(checks) + " \\\n} while (0)\n", encoding="ascii")
-        flags += ["-include", capture_header]
+        if args.gate_profile is None:
+            raise ValueError("vDSO mode requires --gate-profile")
+        flags += ["-include", args.gate_profile]
+        backend = "madeinheaven.c"
+    else:
+        backend = "diagnostic.c"
+        if mode == "observe-clocks":
+            if config.get("CONFIG_KPROBES") != "1":
+                raise RuntimeError("Clock observation requires CONFIG_KPROBES")
+            flags += ["-DMADEINHEAVEN_OBSERVE_CLOCKS=1"]
     cfi_flags = ["-flto", "-fsanitize=cfi", "-fvisibility=hidden", "-fno-sanitize-blacklist",
                  "-fsanitize-cfi-cross-dso", "-fno-sanitize-cfi-canonical-jump-tables"]
     if config.get("CONFIG_UBSAN_TRAP") != "1":
         cfi_flags += ["-ftrap-function=__ubsan_handle_cfi_check_fail_abort"]
-    run([args.clang, *flags, *cfi_flags, "-c", source / "src/kernel/madeinheaven.c",
+    run([args.clang, *flags, *cfi_flags, "-c", source / "src/kernel" / backend,
          "-o", output / "madeinheaven.bc"])
     module_source = output / "madeinheaven.mod.c"
     module_source.write_text('''#define INCLUDE_VERMAGIC
@@ -241,11 +116,6 @@ __section(".gnu.linkonce.this_module") = {
     run([args.clang, *flags, "-c", module_source, "-o", output / "madeinheaven.mod.o"])
     run([args.linker, "-r", "--lto-O2", output / "madeinheaven.bc",
          "-o", output / "madeinheaven.unversioned.o"])
-    symbols = set()
-    for line in args.symbols.read_text().splitlines():
-        fields = line.split()
-        if len(fields) >= 3:
-            symbols.add(fields[2])
     undefined = {"module_layout"}
     defined = set()
     for object_name in ("madeinheaven.unversioned.o", "madeinheaven.mod.o"):
@@ -261,25 +131,22 @@ __section(".gnu.linkonce.this_module") = {
                 defined.add(name)
     undefined -= defined
     version_records = []
-    if not args.crc_table:
-        raise RuntimeError("--crc-table is required to version module imports")
-    _, first, end, crc_offsets = export_tables(args.symbols)
-    crc_data = args.crc_table.read_bytes()
-    if len(crc_data) != end - first:
-        raise RuntimeError("Captured CRC table size does not match symbol map")
     export_crcs = {}
-    for name, offset in crc_offsets.items():
-        export_crcs[name] = struct.unpack_from("<I", crc_data, offset)[0]
-    print("Loaded live export CRCs:", len(export_crcs))
+    for line in args.symvers.read_text().splitlines():
+        fields = line.split()
+        if len(fields) < 4 or fields[2] != "vmlinux":
+            continue
+        crc, name = int(fields[0], 16), fields[1]
+        if name in export_crcs and export_crcs[name] != crc:
+            raise RuntimeError("Conflicting export CRCs: " + name)
+        export_crcs[name] = crc
+    print("Loaded target export CRCs:", len(export_crcs))
     missing = sorted(undefined - export_crcs.keys())
     if missing:
-        raise RuntimeError("Imports missing from the CRC table; no module produced: "
+        raise RuntimeError("Imports missing from target kernel; no module produced: "
                            + ", ".join(missing))
     for name in sorted(undefined):
-        if "__ksymtab_" + name not in symbols:
-            raise RuntimeError("Symbol is not exported by the captured kernel: " + name)
-        crc = export_crcs[name]
-        version_records.append('{ 0x%x, "%s" },' % (crc & 0xffffffff, name))
+        version_records.append('{ 0x%x, "%s" },' % (export_crcs[name] & 0xffffffff, name))
     version_source = output / "versions.c"
     version_source.write_text('''struct version { unsigned long crc; char name[56]; };
 const struct version versions[] __attribute__((section("__versions"), used)) = {
@@ -307,27 +174,17 @@ const struct version versions[] __attribute__((section("__versions"), used)) = {
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
-    deps = commands.add_parser("deps", help="verify and expand the bundled build inputs")
-    deps.add_argument("--build", type=pathlib.Path)
-    kernel = commands.add_parser("kernel", help="build the kernel module")
-    kernel.add_argument("--build", type=pathlib.Path)
-    kernel.add_argument("--clang")
-    kernel.add_argument("--linker")
-    kernel.add_argument("--headers", type=pathlib.Path)
-    kernel.add_argument("--symbols", type=pathlib.Path)
-    kernel.add_argument("--out", type=pathlib.Path)
-    kernel.add_argument("--crc-table", type=pathlib.Path)
-    kernel.add_argument("--resource-dir", type=pathlib.Path,
-                        help="clang builtin include directory (stddef.h, stdarg.h, ...)")
+    kernel = commands.add_parser("kernel", help="build from the current kernel's collected inputs")
+    for arg in ("build","headers","symvers","resource-dir"):
+        kernel.add_argument("--"+arg, type=pathlib.Path, required=True)
+    for arg in ("clang","linker"):
+        kernel.add_argument("--"+arg, required=True)
+    kernel.add_argument("--gate-profile", type=pathlib.Path)
     mode = kernel.add_mutually_exclusive_group()
-    mode.add_argument("--capture-crcs", action="store_true")
-    mode.add_argument("--observe-clocks", action="store_true")
-    mode.add_argument("--vdso-shadow", action="store_true")
-    args = parser.parse_args()
-    if args.command == "deps":
-        fetch_deps(args)
-    else:
-        build_kernel(args)
+    mode.add_argument("--diagnostic", dest="mode", action="store_const", const="diagnostic")
+    mode.add_argument("--observe-clocks", dest="mode", action="store_const", const="observe-clocks")
+    kernel.set_defaults(mode="vdso")
+    build_kernel(parser.parse_args())
 
 
 if __name__ == "__main__":

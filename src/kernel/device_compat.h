@@ -64,7 +64,8 @@ static struct kretprobe cm_input_probe = {
     .data_size = sizeof(struct cm_input_call),
 };
 
-/* Exact fb24cf99ad97 timerfd_ctx layout, using this device's kernel headers. */
+/* The time backend mirrors Android 12/5.10 timerfd_ctx. Building with the
+ * target's headers gives member types, not a general layout discovery mechanism. */
 struct cm_timerfd_ctx {
     union { struct hrtimer tmr; struct alarm alarm; } t;
     ktime_t tintv;

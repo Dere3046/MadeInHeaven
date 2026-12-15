@@ -1,6 +1,10 @@
 /* SPDX-License-Identifier: GPL-2.0 */
 #ifndef MADEINHEAVEN_VDSO_GATE_H
 #define MADEINHEAVEN_VDSO_GATE_H
+#ifndef MIH_GATE_NATIVE_OFFSET
+#error "A vDSO profile generated from the target kernel is required"
+#endif
+
 
 #include <linux/cpu.h>
 #include <linux/elf.h>
@@ -11,6 +15,7 @@ struct cm_vdso_patch {
     u32 replacement;
 };
 
+/* Three clock gates: one AArch64 and two AArch32 (time/time64). */
 static struct cm_vdso_patch cm_vdso_patches[3];
 static unsigned long cm_lookup_address;
 static unsigned long cm_patch_text_address;
@@ -83,8 +88,8 @@ static int cm_vdso_gate_start(void)
     compat = cm_lookup("vdso32_start");
     cm_patch_text_address = cm_lookup("aarch64_insn_patch_text");
     if (!native || !compat || !cm_patch_text_address ||
-        cm_lookup("vdso_end") - native != PAGE_SIZE ||
-        cm_lookup("vdso32_end") - compat != PAGE_SIZE ||
+        cm_lookup("vdso_end") - native != MIH_GATE_NATIVE_IMAGE_SIZE ||
+        cm_lookup("vdso32_end") - compat != MIH_GATE_COMPAT_IMAGE_SIZE ||
         memcmp((void *)native, ELFMAG, SELFMAG) ||
         memcmp((void *)compat, ELFMAG, SELFMAG) ||
         ((Elf64_Ehdr *)native)->e_machine != EM_AARCH64 ||
@@ -94,23 +99,23 @@ static int cm_vdso_gate_start(void)
      * Its existing BEQ then selects the built-in syscall fallback. Each change
      * replaces one aligned, same-length instruction; prologues stay intact. */
     cm_vdso_patches[0] = (struct cm_vdso_patch) {
-        .address = (u32 *)(native + 0x3f4),
+        .address = (u32 *)(native + MIH_GATE_NATIVE_OFFSET),
         .original = 0xf27b053f, .replacement = 0xeb09013f,
     };
     cm_vdso_patches[1] = (struct cm_vdso_patch) {
-        .address = (u32 *)(compat + 0x3f4),
+        .address = (u32 *)(compat + MIH_GATE_COMPAT_TIME_OFFSET),
         .original = 0x0f60f013, .replacement = 0x0f03ebb3,
     };
     cm_vdso_patches[2] = (struct cm_vdso_patch) {
-        .address = (u32 *)(compat + 0x720),
+        .address = (u32 *)(compat + MIH_GATE_COMPAT_TIME64_OFFSET),
         .original = 0x0f60f010, .replacement = 0x0f00ebb0,
     };
     for (i = 0; i < ARRAY_SIZE(cm_vdso_patches); i++)
         if (READ_ONCE(*cm_vdso_patches[i].address) != cm_vdso_patches[i].original)
             return -ESTALE;
-    if (READ_ONCE(*(u32 *)(native + 0x3f8)) != 0x54000300 ||
-        READ_ONCE(*(u16 *)(compat + 0x3f8)) != 0xd01d ||
-        READ_ONCE(*(u16 *)(compat + 0x724)) != 0xd024)
+    if (READ_ONCE(*(u32 *)(native + MIH_GATE_NATIVE_OFFSET + 4)) != 0x54000300 ||
+        READ_ONCE(*(u16 *)(compat + MIH_GATE_COMPAT_TIME_OFFSET + 4)) != 0xd01d ||
+        READ_ONCE(*(u16 *)(compat + MIH_GATE_COMPAT_TIME64_OFFSET + 4)) != 0xd024)
         return -ESTALE;
     result = cm_vdso_gate_apply(true);
     if (result) {

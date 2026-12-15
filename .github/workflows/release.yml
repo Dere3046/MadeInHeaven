@@ -9,7 +9,7 @@ on:
         type: string
       title:
         description: 'Release title'
-        required: false
+        required: true
         default: 'MadeInHeaven'
         type: string
       prerelease:
@@ -18,8 +18,7 @@ on:
         default: false
         type: boolean
 
-permissions:
-  contents: write
+permissions: {}
 
 concurrency:
   group: release-${{ inputs.tag }}
@@ -27,24 +26,29 @@ concurrency:
 
 jobs:
   build:
-    name: Build MadeInHeaven.sh
+    name: Build builder.sh and catch.sh
+    permissions:
+      contents: read
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 60
     steps:
-      # The repository uses the SHA-256 object format, so the checkout action
-      # cannot initialize the workspace (it always creates a SHA-1 repository
-      # and then fails to fetch the SHA-256 commit). Initialize by hand instead.
-      - name: Check out
+      # The upstream repository uses Git's SHA-256 object format.
+      - name: Check out the requested commit
         env:
-          BRANCH: ${{ github.ref_name }}
-          HEAD_SHA: ${{ github.sha }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           git init --object-format=sha256 .
-          git remote add origin "https://github.com/${GITHUB_REPOSITORY}"
-          git fetch --no-tags --prune --depth=1 origin "refs/heads/${BRANCH}"
+          gh auth setup-git
+          git remote add origin "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git"
+          git fetch --no-tags --depth=1 origin "$GITHUB_SHA"
           git checkout --detach FETCH_HEAD
-          test "$(git rev-parse HEAD)" = "$HEAD_SHA"
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
 
       - name: Set up Java
         uses: actions/setup-java@v4
@@ -55,43 +59,47 @@ jobs:
       - name: Set up Android SDK
         uses: android-actions/setup-android@v3
         with:
-          # The action's default package list still starts with "tools", which
-          # Google removed from the SDK repository; sdkmanager then fails with
-          # "Failed to find package 'tools'". Only ask for platform-tools.
           packages: 'platform-tools'
 
       - name: Install SDK packages
         run: |
-          yes | sdkmanager --install \
-            "platforms;android-35" \
-            "build-tools;35.0.0" \
-            "ndk;27.2.12479018"
+          # Only sdkmanager's status matters; yes receives SIGPIPE when it exits.
+          set +o pipefail
+          yes | sdkmanager --install 'platforms;android-35' 'build-tools;35.0.0' 'ndk;27.2.12479018'
 
-      - name: Build
-        run: |
-          export ANDROID_NDK_HOME="$ANDROID_SDK_ROOT/ndk/27.2.12479018"
-          chmod +x build.sh
-          ./build.sh
-          chmod 0755 dist/MadeInHeaven.sh
-
-      - name: Verify artifact
+      - name: Build builder.sh and catch.sh
         run: |
           set -euo pipefail
-          test -f dist/MadeInHeaven.sh
-          test -x dist/MadeInHeaven.sh
-          head -c 4 dist/MadeInHeaven.sh | od -An -tx1 | tr -d ' \n' | grep -qx '7f454c46'
-          test "$(stat -c %s dist/MadeInHeaven.sh)" -gt 300000
-          python3 -c 'import json;d=json.load(open("dist/manifest.json"));print(d["artifact"],d["bytes"],d["sha256"]);print([p["name"] for p in d["payloads"]])'
+          sh -n ./build.sh
+          sh ./build.sh
+          test -s build/outputs/builder.sh
+          test -s build/outputs/catch.sh
 
-      - name: Upload workflow artifact
+      - name: Upload builder.sh and catch.sh
         uses: actions/upload-artifact@v4
         with:
-          name: MadeInHeaven-${{ inputs.tag }}
-          path: dist/MadeInHeaven.sh
+          name: release-assets
+          path: |
+            build/outputs/builder.sh
+            build/outputs/catch.sh
           if-no-files-found: error
           retention-days: 30
 
-      - name: Create GitHub release
+  publish:
+    name: Publish release assets
+    needs: build
+    permissions:
+      contents: write
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Download builder.sh and catch.sh
+        uses: actions/download-artifact@v4
+        with:
+          name: release-assets
+          path: build/outputs/
+
+      - name: Create GitHub Release with builder.sh and catch.sh
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ inputs.tag }}
@@ -99,13 +107,16 @@ jobs:
           PRERELEASE: ${{ inputs.prerelease }}
         run: |
           set -euo pipefail
-          if gh release view "$TAG" >/dev/null 2>&1; then
-            echo "Release $TAG already exists" >&2
+          if ! [[ "$TAG" =~ ^[A-Za-z0-9] ]] || ! git check-ref-format "refs/tags/$TAG"; then
+            echo "Invalid release tag." >&2
             exit 1
           fi
-          sha=$(sha256sum dist/MadeInHeaven.sh | cut -d' ' -f1)
-          args=(--title "$TITLE" --target "$GITHUB_SHA" --notes "$sha")
-          if [ "$PRERELEASE" = "true" ]; then
+          file=build/outputs/builder.sh
+          [[ -f "$file" && ! -L "$file" && -s "$file" ]]
+          collector=build/outputs/catch.sh
+          [[ -f "$collector" && ! -L "$collector" && -s "$collector" ]]
+          args=(--repo "$GITHUB_REPOSITORY" --title "$TITLE" --target "$GITHUB_SHA" --notes "Built from commit $GITHUB_SHA.")
+          if [[ "$PRERELEASE" == true ]]; then
             args+=(--prerelease)
           fi
-          gh release create "$TAG" dist/MadeInHeaven.sh "${args[@]}"
+          gh release create "$TAG" "${args[@]}" -- "$file" "$collector"

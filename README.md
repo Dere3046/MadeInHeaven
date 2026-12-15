@@ -4,11 +4,11 @@
 
 目前且尚不稳定，存在一些可能导致系统崩溃的BUG。
 
-## 适配设备
-- Redmi Note 12T Pro
+## 适配内核
+- 5.10.236-android12 (已测试RedmiNote12TPro)
 
 ## 使用
-在[Release](https://github.com/bszapp/MadeInHeaven/releases/latest)下载sh脚本，授予755权限，并使用任意执行器（例如MT管理器，也可以adb shell）在root权限下运行
+在[Release](https://github.com/bszapp/MadeInHeaven/releases/latest)下载builder.sh脚本，授予755权限，并使用任意执行器（例如MT管理器，也可以adb shell）在root权限下运行。构建需要数分钟进行，构建成功后会在同目录创建“天堂制造.sh”，直接运行即可。
 
 ## 已有功能
 

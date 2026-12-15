@@ -1,0 +1,59 @@
+{
+  "python-3.14.11-aarch64-linux-android.tar.gz": [
+    "https://www.python.org/ftp/python/3.14.11/python-3.14.11-aarch64-linux-android.tar.gz",
+    "7d4ee7897a964d7045a4f0938d19491583a5e747165d69ad25dfa038189e8ab4"
+  ],
+  "qemu-user-static_7.2+dfsg-7+deb12u18+b3_arm64.deb": [
+    "https://deb.debian.org/debian/pool/main/q/qemu/qemu-user-static_7.2+dfsg-7+deb12u18+b3_arm64.deb",
+    "e420c417c12b42ca774795b62888d5388da0e08c1ef263dea1490e5ce4e32a0b"
+  ],
+  "libc6_2.36-9+deb12u14_amd64.deb": [
+    "https://deb.debian.org/debian/pool/main/g/glibc/libc6_2.36-9+deb12u14_amd64.deb",
+    "ba4f88f73dbc3ae9055f3c20f4523bfdbaf1ad13ff95e258924f77d20b4fbedf"
+  ],
+  "libgcc-s1_12.2.0-14+deb12u1_amd64.deb": [
+    "https://deb.debian.org/debian/pool/main/g/gcc-12/libgcc-s1_12.2.0-14+deb12u1_amd64.deb",
+    "3016e62cb4b7cd8038822870601f5ed131befe942774d0f745622cc77d8a88f7"
+  ],
+  "zlib1g_1.2.13.dfsg-1_amd64.deb": [
+    "https://deb.debian.org/debian/pool/main/z/zlib/zlib1g_1.2.13.dfsg-1_amd64.deb",
+    "d7dd1d1411fedf27f5e27650a6eff20ef294077b568f4c8c5e51466dc7c08ce4"
+  ],
+  "lz4-1.10.0.tar.gz": [
+    "https://codeload.github.com/lz4/lz4/tar.gz/refs/tags/v1.10.0",
+    "537512904744b35e232912055ccf8ec66d768639ff3abe5788d90d792ec5f48b"
+  ],
+  "pyelftools-0.33-py3-none-any.whl": [
+    "pypi:pyelftools/0.33",
+    "f215ad5f47d3f1373a21496a6c9e0707c622840d0622f23ff7ce08678b020036"
+  ],
+  "vmlinux_to_elf-1.0-py3-none-any.whl": [
+    "pypi:vmlinux-to-elf/1.0",
+    "6fca1397eef9750d72a42defe5556a49a4065957b8ab33de3f63e18e634a0926"
+  ],
+  "aosp-clang-12": [
+    "https://android.googlesource.com/platform/prebuilts/clang/host/linux-x86/+/3f17560d9bd078537f29294c2bcf80b591821a09/clang-r416183b/bin/clang-12?format=TEXT",
+    "5c190576d99caae4d351993a8160c092e3fe07c469fbdf6f7e36a4a9ca7c2dc5",
+    "gitiles-base64"
+  ],
+  "aosp-lld": [
+    "https://android.googlesource.com/platform/prebuilts/clang/host/linux-x86/+/3f17560d9bd078537f29294c2bcf80b591821a09/clang-r416183b/bin/lld?format=TEXT",
+    "51dc9705420c136f583478ac08a3258cd970710296928b3bf24dc3ee2e6208e3",
+    "gitiles-base64"
+  ],
+  "aosp-libc++.so.1": [
+    "https://android.googlesource.com/platform/prebuilts/clang/host/linux-x86/+/3f17560d9bd078537f29294c2bcf80b591821a09/clang-r416183b/lib64/libc++.so.1?format=TEXT",
+    "5450238a6bea2b55c64af01468608f5f84b41fc691aa5d38d766c1f435e95159",
+    "gitiles-base64"
+  ],
+  "aosp-libxml2.so.2.9.10": [
+    "https://android.googlesource.com/platform/prebuilts/clang/host/linux-x86/+/3f17560d9bd078537f29294c2bcf80b591821a09/clang-r416183b/lib64/libxml2.so.2.9.10?format=TEXT",
+    "868168612d58598a7f80a97c6095ed327bbbb6d0027423083dbd85a2e61c1807",
+    "gitiles-base64"
+  ],
+  "aosp-clang-resource.tar.gz": [
+    "https://android.googlesource.com/platform/prebuilts/clang/host/linux-x86/+archive/3f17560d9bd078537f29294c2bcf80b591821a09/clang-r416183b/lib64/clang/12.0.5/include.tar.gz",
+    "ea837b974512db786ded7c9fdafb59910c28611ea33f9986034354f4bb54f513",
+    "tar-tree"
+  ]
+}
