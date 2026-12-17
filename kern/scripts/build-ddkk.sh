@@ -2,7 +2,8 @@
 set -e
 
 TARGET=${1:-android16-6.12}
-IMAGE=docker.cnb.cool/ylarod/ddk/ddk-min:${TARGET}
+DDK_REGISTRY=${DDK_REGISTRY:-docker.cnb.cool/ylarod/ddk}
+IMAGE=${DDK_IMAGE:-${DDK_REGISTRY}/ddk-min:${TARGET}}
 SRCDIR=$(cd "$(dirname "$0")/.." && pwd)
 
 case "$TARGET" in
